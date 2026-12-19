@@ -203,7 +203,7 @@ private fun GeneratedPhase(state: SingPracticeState, viewModel: SingPracticeView
             Text("🎵  ${score.title}", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
             Spacer(Modifier.height(4.dp))
             Text(
-                "${score.notes.size} 个音符  ·  ~${"%.0f".format(score.notes.sumOf { it.durationSec.toDouble() })}s",
+                "${score.notes.size} нот · ~${"%.0f".format(score.notes.sumOf { it.durationSec.toDouble() })}s",
                 fontSize = 13.sp,
                 color = TextMuted
             )
