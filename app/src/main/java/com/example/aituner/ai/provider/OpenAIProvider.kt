@@ -8,12 +8,10 @@ import com.example.aituner.ai.AiProviderId
 import com.google.gson.Gson
 import com.google.gson.JsonSyntaxException
 import com.google.gson.reflect.TypeToken
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
@@ -31,7 +29,7 @@ class OpenAIProvider(
     private val gson: Gson = Gson()
 ) : AiProvider {
 
-    override val name = "OpenAI"
+    override val name = "OpenAI-compatible"
     override val providerId = AiProviderId.OPENAI
 
     private val client = OkHttpClient.Builder()
@@ -47,43 +45,35 @@ class OpenAIProvider(
     override suspend fun chat(messages: List<AiMessage>): Result<String> =
         withContext(Dispatchers.IO) {
             try {
-                AiTunerApp.logDebug("OpenAI", "Non-stream chat to ${config.baseUrl}, model=${config.model}")
                 val body = buildRequestBody(messages, stream = false)
                 val request = buildRequest(body)
                 val call = client.newCall(request)
                 val job = coroutineContext[Job]
-                if (job != null) {
-                    job.invokeOnCompletion { call.cancel() }
-                }
+                if (job != null) job.invokeOnCompletion { call.cancel() }
+
                 val response = call.execute()
-                val responseBody = response.body?.string() ?: ""
-                val httpCode = response.code
-                AiTunerApp.logDebug("OpenAI", "Response code: $httpCode, body: ${responseBody.take(500)}")
+                response.use {
+                    val responseBody = it.body?.string() ?: ""
+                    val httpCode = it.code
+                    AiTunerApp.logDebug("OpenAI", "Response code: $httpCode")
 
-                val content = try {
-                    val root = gson.fromJson<Map<String, Any?>>(
-                        responseBody,
-                        object : TypeToken<Map<String, Any?>>() {}.type
-                    )
-                    extractContent(root)
-                } catch (e: JsonSyntaxException) {
-                    if (!response.isSuccessful) {
-                        return@withContext Result.failure(IOException("Server error $httpCode"))
+                    val root = try {
+                        gson.fromJson<Map<String, Any?>>(
+                            responseBody,
+                            object : TypeToken<Map<String, Any?>>() {}.type
+                        )
+                    } catch (e: JsonSyntaxException) {
+                        if (!it.isSuccessful) return@withContext Result.failure(IOException("Server error $httpCode"))
+                        return@withContext Result.success(responseBody.take(256))
                     }
-                    return@withContext Result.success(responseBody.take(256))
-                }
 
-                if (content == null && httpCode >= 400) {
-                    val errorMsg = try {
-                        val err = gson.fromJson<Map<String, Any?>>(responseBody,
-                            object : TypeToken<Map<String, Any?>>() {}.type)
-                        val error = err?.get("error") as? Map<*, *>
-                        error?.get("message") as? String ?: "Server error $httpCode"
-                    } catch (_: Exception) { "Server error $httpCode" }
-                    return@withContext Result.failure(IOException(errorMsg))
+                    val content = extractContent(root ?: emptyMap())
+                    if (!it.isSuccessful || content == null) {
+                        val error = (root?.get("error") as? Map<*, *>)?.get("message") as? String
+                        return@withContext Result.failure(IOException(error ?: "Server error $httpCode"))
+                    }
+                    Result.success(content.trim())
                 }
-
-                Result.success((content ?: responseBody.take(256)).trim())
             } catch (e: IOException) {
                 Result.failure(e)
             } catch (e: Exception) {
@@ -91,68 +81,39 @@ class OpenAIProvider(
             }
         }
 
-    /**
-     * SSE streaming — emits tokens as they arrive.
-     * Runs on IO dispatcher via flow { } wrapper, avoiding callbackFlow awaitClose complexity.
-     */
     override fun chatStream(messages: List<AiMessage>): Flow<String> = flow {
         withContext(Dispatchers.IO) {
-            try {
-                val body = buildRequestBody(messages, stream = true)
-                val request = buildRequest(body)
-                val response = client.newCall(request).execute()
-
+            val request = buildRequest(buildRequestBody(messages, stream = true))
+            client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
-                    val errBody = response.body?.string() ?: "HTTP ${response.code}"
-                    AiTunerApp.logDebug("OpenAI", "API error: $errBody")
-                    throw IOException(errBody)
+                    throw IOException(response.body?.string() ?: "HTTP ${response.code}")
                 }
 
-                val contentType = response.header("Content-Type") ?: "unknown"
-                AiTunerApp.logDebug("OpenAI", "Response content-type: $contentType")
-
-                val reader = BufferedReader(InputStreamReader(response.body?.byteStream() ?: return@withContext))
-                var line: String?
-                var tokenCount = 0
-                var lineCount = 0
-                while (reader.readLine().also { line = it } != null) {
-                    lineCount++
-                    val l = line ?: continue
-                    if (l.isEmpty()) continue
-                    if (!l.startsWith("data: ")) {
-                        if (lineCount <= 5) AiTunerApp.logDebug("OpenAI", "Skip line: ${l.take(100)}")
-                        continue
-                    }
-
-                    val data = l.removePrefix("data: ").trim()
-                    if (data == "[DONE]") break
-
-                    try {
-                        val root = gson.fromJson<Map<String, Any?>>(
-                            data,
-                            object : TypeToken<Map<String, Any?>>() {}.type
-                        )
-                        val choices = root?.get("choices") as? List<*>
-                        if (choices != null && choices.isNotEmpty()) {
-                            val first = choices[0] as? Map<*, *>
+                val input = response.body?.byteStream() ?: throw IOException("Empty response body")
+                BufferedReader(InputStreamReader(input)).use { reader ->
+                    while (true) {
+                        val line = reader.readLine() ?: break
+                        if (!line.startsWith("data:")) continue
+                        val data = line.removePrefix("data:").trim()
+                        if (data == "[DONE]") break
+                        try {
+                            val root = gson.fromJson<Map<String, Any?>>(
+                                data,
+                                object : TypeToken<Map<String, Any?>>() {}.type
+                            )
+                            val choices = root?.get("choices") as? List<*>
+                            val first = choices?.firstOrNull() as? Map<*, *>
                             val delta = first?.get("delta") as? Map<*, *>
                             val content = delta?.get("content") as? String
-                            if (!content.isNullOrEmpty()) {
-                                tokenCount++
-                                emit(content)
-                            }
+                            if (!content.isNullOrEmpty()) emit(content)
+                        } catch (_: Exception) {
+                            // Ignore malformed SSE frames.
                         }
-                    } catch (_: Exception) {
-                        // Skip malformed SSE lines
                     }
                 }
-                AiTunerApp.logDebug("OpenAI", "Stream complete: $tokenCount tokens, lines: $lineCount")
-            } catch (e: Exception) {
-                AiTunerApp.logDebug("OpenAI", "Stream error: ${e.message}")
-                throw e
             }
         }
-    }.let { it as Flow<String> }
+    }
 
     private fun buildRequestBody(messages: List<AiMessage>, stream: Boolean): String {
         val map = mapOf(
@@ -168,15 +129,32 @@ class OpenAIProvider(
                 )
             },
             "temperature" to 0.7,
-            "max_tokens" to 1024,
+            "max_tokens" to 2048,
             "stream" to stream
         )
         return gson.toJson(map)
     }
 
+    /**
+     * Accepts either a host/base URL or a complete OpenAI-compatible API base:
+     * - https://api.openai.com
+     * - https://api.openai.com/v1
+     * - https://generativelanguage.googleapis.com/v1beta/openai
+     * - https://example.com/v1/chat/completions
+     */
+    private fun endpointUrl(): String {
+        val base = config.baseUrl.trim().trimEnd('/')
+        return when {
+            base.endsWith("/chat/completions") -> base
+            base.endsWith("/v1") -> "$base/chat/completions"
+            base.endsWith("/openai") -> "$base/chat/completions"
+            else -> "$base/v1/chat/completions"
+        }
+    }
+
     private fun buildRequest(body: String): Request {
         val builder = Request.Builder()
-            .url("${config.baseUrl}/v1/chat/completions")
+            .url(endpointUrl())
             .post(body.toRequestBody(JSON))
             .addHeader("Content-Type", "application/json")
         if (config.apiKey.isNotEmpty()) {
@@ -193,8 +171,6 @@ class OpenAIProvider(
             val text = message?.get("text") ?: message?.get("content")
             return text?.toString()
         }
-        val direct = root["content"] as? String
-        if (direct != null) return direct
-        return null
+        return root["content"] as? String
     }
 }
