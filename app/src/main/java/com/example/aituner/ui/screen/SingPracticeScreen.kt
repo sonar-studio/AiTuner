@@ -323,17 +323,17 @@ private fun GeneratedPhase(state: SingPracticeState, viewModel: SingPracticeView
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("1̇", fontSize = 14.sp, color = TextPrimary)
                     Spacer(Modifier.width(4.dp))
-                    Text("高八度", fontSize = 11.sp, color = TextMuted)
+                    Text("На октаву выше", fontSize = 11.sp, color = TextMuted)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("—", fontSize = 12.sp, color = TextSecondary)
                     Spacer(Modifier.width(4.dp))
-                    Text("二分", fontSize = 11.sp, color = TextMuted)
+                    Text("Половинная", fontSize = 11.sp, color = TextMuted)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("0", fontSize = 14.sp, color = TextMuted)
                     Spacer(Modifier.width(4.dp))
-                    Text("休止", fontSize = 11.sp, color = TextMuted)
+                    Text("Пауза", fontSize = 11.sp, color = TextMuted)
                 }
             }
 
