@@ -44,7 +44,14 @@ val PROVIDER_PRESETS = listOf(
     ProviderPreset(AiProviderId.OLLAMA, "Ollama (本地)", "离线运行，需安装 Ollama", "http://localhost:11434", "llama3.2", listOf("llama3.2", "llama3.1", "llama3", "qwen2.5", "mistral", "phi3")),
     ProviderPreset(AiProviderId.OPENAI, "OpenAI", "ChatGPT / GPT-4o", "https://api.openai.com", "gpt-4o-mini", listOf("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo")),
     ProviderPreset(AiProviderId.CLAUDE, "Claude", "Anthropic Claude", "https://api.anthropic.com", "claude-3-haiku-20240307", listOf("claude-3-5-sonnet-20241022", "claude-3-opus-20240229", "claude-3-sonnet-20240229", "claude-3-haiku-20240307")),
-    ProviderPreset(AiProviderId.CUSTOM, "自定义", "任何 OpenAI 兼容 API", "https://your-api.com", "gpt-3.5-turbo", listOf("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo")),
+    ProviderPreset(
+        AiProviderId.CUSTOM,
+        "Gemini (Google)",
+        "Gemini API через OpenAI-compatible endpoint",
+        "https://generativelanguage.googleapis.com/v1beta/openai",
+        "gemini-2.5-flash",
+        listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
+    ),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,16 +76,13 @@ fun SettingsScreen(
     var showApiKey by remember { mutableStateOf(false) }
     val copyFn = rememberCopyToClipboard()
 
-    // When preset changes, update defaults
     LaunchedEffect(selectedPreset) {
         val preset = PROVIDER_PRESETS.find { it.id == selectedPreset }
         if (preset != null) {
             baseUrl = preset.defaultBaseUrl
-            if (model.isBlank()) model = preset.defaultModel
+            model = preset.defaultModel
         }
-        if (selectedPreset == AiProviderId.OLLAMA) {
-            apiKey = ""
-        }
+        if (selectedPreset == AiProviderId.OLLAMA) apiKey = ""
     }
 
     Scaffold(
@@ -102,35 +106,21 @@ fun SettingsScreen(
                 .verticalScroll(scrollState)
                 .padding(16.dp)
         ) {
-            // ─── Provider Selection ───
-            Text(
-                stringResource(R.string.settings_provider),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
+            Text(stringResource(R.string.settings_provider), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
             Spacer(Modifier.height(12.dp))
 
             PROVIDER_PRESETS.forEach { preset ->
                 val isSelected = selectedPreset == preset.id
                 Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                        .clickable {
-                            selectedPreset = preset.id
-                            focusManager.clearFocus()
-                        },
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).clickable {
+                        selectedPreset = preset.id
+                        focusManager.clearFocus()
+                    },
                     shape = RoundedCornerShape(12.dp),
                     color = if (isSelected) AccentBlue.copy(alpha = 0.15f) else CardDark,
-                    border = if (isSelected)
-                        androidx.compose.foundation.BorderStroke(2.dp, AccentBlue)
-                    else null
+                    border = if (isSelected) androidx.compose.foundation.BorderStroke(2.dp, AccentBlue) else null
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             when (preset.id) {
                                 AiProviderId.OLLAMA -> Icons.Default.Computer
@@ -143,40 +133,18 @@ fun SettingsScreen(
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(
-                                preset.name,
-                                fontWeight = FontWeight.SemiBold,
-                                color = TextPrimary
-                            )
-                            Text(
-                                preset.description,
-                                fontSize = 12.sp,
-                                color = TextSecondary
-                            )
+                            Text(preset.name, fontWeight = FontWeight.SemiBold, color = TextPrimary)
+                            Text(preset.description, fontSize = 12.sp, color = TextSecondary)
                         }
-                        RadioButton(
-                            selected = isSelected,
-                            onClick = { selectedPreset = preset.id },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = AccentBlue
-                            )
-                        )
+                        RadioButton(selected = isSelected, onClick = { selectedPreset = preset.id }, colors = RadioButtonDefaults.colors(selectedColor = AccentBlue))
                     }
                 }
             }
 
             Spacer(Modifier.height(24.dp))
-
-            // ─── Config fields ───
-            Text(
-                stringResource(R.string.settings_connection),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = TextPrimary
-            )
+            Text(stringResource(R.string.settings_connection), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = TextPrimary)
             Spacer(Modifier.height(12.dp))
 
-            // Base URL
             OutlinedTextField(
                 value = baseUrl,
                 onValueChange = { baseUrl = it },
@@ -189,53 +157,32 @@ fun SettingsScreen(
             )
 
             Spacer(Modifier.height(12.dp))
-
-            // Model Dropdown
             var modelExpanded by remember { mutableStateOf(false) }
             val presetModels = PROVIDER_PRESETS.find { it.id == selectedPreset }?.models ?: emptyList()
 
-            ExposedDropdownMenuBox(
-                expanded = modelExpanded,
-                onExpandedChange = { modelExpanded = it }
-            ) {
+            ExposedDropdownMenuBox(expanded = modelExpanded, onExpandedChange = { modelExpanded = it }) {
                 OutlinedTextField(
                     value = model,
                     onValueChange = { model = it },
                     label = { Text(stringResource(R.string.settings_model)) },
                     readOnly = false,
                     trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = modelExpanded) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .menuAnchor(),
+                    modifier = Modifier.fillMaxWidth().menuAnchor(),
                     colors = darkFieldColors(),
                     shape = RoundedCornerShape(12.dp)
                 )
-                ExposedDropdownMenu(
-                    expanded = modelExpanded,
-                    onDismissRequest = { modelExpanded = false }
-                ) {
+                ExposedDropdownMenu(expanded = modelExpanded, onDismissRequest = { modelExpanded = false }) {
                     presetModels.forEach { modelOption ->
-                        DropdownMenuItem(
-                            text = { Text(modelOption) },
-                            onClick = {
-                                model = modelOption
-                                modelExpanded = false
-                            }
-                        )
-                    }
-                    // 允许手动输入
-                    DropdownMenuItem(
-                        text = { Text("手动输入...", color = TextMuted) },
-                        onClick = {
+                        DropdownMenuItem(text = { Text(modelOption) }, onClick = {
+                            model = modelOption
                             modelExpanded = false
-                        }
-                    )
+                        })
+                    }
+                    DropdownMenuItem(text = { Text("手动输入...", color = TextMuted) }, onClick = { modelExpanded = false })
                 }
             }
 
             Spacer(Modifier.height(12.dp))
-
-            // API Key
             OutlinedTextField(
                 value = apiKey,
                 onValueChange = { apiKey = it },
@@ -247,11 +194,7 @@ fun SettingsScreen(
                 visualTransformation = if (showApiKey) VisualTransformation.None else PasswordVisualTransformation(),
                 trailingIcon = {
                     IconButton(onClick = { showApiKey = !showApiKey }) {
-                        Icon(
-                            if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            stringResource(R.string.settings_show),
-                            tint = TextSecondary
-                        )
+                        Icon(if (showApiKey) Icons.Default.VisibilityOff else Icons.Default.Visibility, stringResource(R.string.settings_show), tint = TextSecondary)
                     }
                 },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -261,16 +204,10 @@ fun SettingsScreen(
             if (selectedPreset == AiProviderId.OLLAMA) {
                 Spacer(Modifier.height(8.dp))
                 val ollamaModel = if (model.isBlank()) "llama3.2" else model
-                Text(
-                    text = stringResource(R.string.settings_ollama_hint, ollamaModel),
-                    fontSize = 12.sp,
-                    color = TextMuted
-                )
+                Text(text = stringResource(R.string.settings_ollama_hint, ollamaModel), fontSize = 12.sp, color = TextMuted)
             }
 
             Spacer(Modifier.height(24.dp))
-
-            // Save button
             Button(
                 onClick = {
                     scope.launch {
@@ -279,14 +216,12 @@ fun SettingsScreen(
                                 providerId = selectedPreset,
                                 baseUrl = baseUrl,
                                 apiKey = apiKey,
-                                model = model.ifBlank { "gpt-3.5-turbo" }
+                                model = model.ifBlank { "gemini-2.5-flash" }
                             )
                         )
                     }
                 },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp),
+                modifier = Modifier.fillMaxWidth().height(52.dp),
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = AccentGreen)
             ) {
@@ -296,8 +231,6 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(24.dp))
-
-            // ─── Crash Log ───
             Divider(color = TextMuted.copy(alpha = 0.2f))
             Spacer(Modifier.height(16.dp))
 
@@ -319,8 +252,6 @@ fun SettingsScreen(
             }
 
             Spacer(Modifier.height(8.dp))
-
-            // 调试日志按钮
             var showDebugLog by remember { mutableStateOf(false) }
             var debugLog by remember { mutableStateOf("") }
             val noLogMsg = stringResource(R.string.settings_no_log)
@@ -340,24 +271,14 @@ fun SettingsScreen(
 
             if (showDebugLog) {
                 Spacer(Modifier.height(12.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = CardDark
-                ) {
+                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = CardDark) {
                     Column(Modifier.padding(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(R.string.settings_debug_title), fontWeight = FontWeight.Bold, color = AccentGreen)
                             Row {
-                                IconButton(onClick = { copyFn(debugLog) }) {
-                                    Icon(Icons.Default.ContentCopy, "复制", tint = TextMuted)
-                                }
-                                IconButton(onClick = { com.example.aituner.AiTunerApp.clearDebugLog() }) {
-                                    Icon(Icons.Default.Delete, "清空", tint = TextMuted)
-                                }
-                                IconButton(onClick = { showDebugLog = false }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, stringResource(R.string.chat_close), tint = TextMuted)
-                                }
+                                IconButton(onClick = { copyFn(debugLog) }) { Icon(Icons.Default.ContentCopy, "复制", tint = TextMuted) }
+                                IconButton(onClick = { com.example.aituner.AiTunerApp.clearDebugLog() }) { Icon(Icons.Default.Delete, "清空", tint = TextMuted) }
+                                IconButton(onClick = { showDebugLog = false }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.Close, stringResource(R.string.chat_close), tint = TextMuted) }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
@@ -368,30 +289,17 @@ fun SettingsScreen(
 
             if (showCrashLog) {
                 Spacer(Modifier.height(12.dp))
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    color = CardDark
-                ) {
+                Surface(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(12.dp), color = CardDark) {
                     Column(Modifier.padding(12.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(R.string.settings_crash_title), fontWeight = FontWeight.Bold, color = AccentRed)
                             Row {
-                                IconButton(onClick = { copyFn(crashLog) }) {
-                                    Icon(Icons.Default.ContentCopy, "复制", tint = TextMuted)
-                                }
-                                IconButton(onClick = { showCrashLog = false }, modifier = Modifier.size(24.dp)) {
-                                    Icon(Icons.Default.Close, stringResource(R.string.chat_close), tint = TextMuted)
-                                }
+                                IconButton(onClick = { copyFn(crashLog) }) { Icon(Icons.Default.ContentCopy, "复制", tint = TextMuted) }
+                                IconButton(onClick = { showCrashLog = false }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.Close, stringResource(R.string.chat_close), tint = TextMuted) }
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        Text(
-                            crashLog,
-                            fontSize = 11.sp,
-                            color = TextSecondary,
-                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
-                        )
+                        Text(crashLog, fontSize = 11.sp, color = TextSecondary, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace)
                     }
                 }
             }
