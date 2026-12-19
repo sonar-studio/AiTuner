@@ -4,21 +4,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.aituner.AiTunerApp
 import com.example.aituner.ai.*
-import com.example.aituner.audio.NoteFrequency
 import com.example.aituner.audio.TunerResult
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import javax.inject.Inject
 
 data class AiChatMessage(
     val content: String,
     val isUser: Boolean,
-    val isStreaming: Boolean = false  // true while tokens are still arriving
+    val isStreaming: Boolean = false
 )
 
 data class AiChatUiState(
@@ -58,7 +54,6 @@ class AiChatViewModel @Inject constructor(
     }
 
     fun sendMessage(text: String) {
-        // Cancel any ongoing stream
         streamJob?.cancel()
 
         _uiState.update {
@@ -69,36 +64,21 @@ class AiChatViewModel @Inject constructor(
             )
         }
 
-        val contextNote = _uiState.value.let { state ->
-            if (state.lastDetectedNote != null) {
-                "\n[Tuning: ${state.lastDetectedNote} " +
-                "offset ${state.lastCentsOffset.toInt()} cents]"
-            } else ""
-        }
+        conversation.add(AiMessage(AiMessage.Role.USER, text))
 
-        conversation.add(AiMessage(AiMessage.Role.USER, text + contextNote))
-
-        // Start with an empty streaming message
         _uiState.update {
             it.copy(
                 messages = it.messages + AiChatMessage("", isUser = false, isStreaming = true)
             )
         }
-
         val targetMsgIndex = _uiState.value.messages.size - 1
 
         streamJob = viewModelScope.launch {
             try {
                 val config = aiSettingsRepo.config.first()
-                AiTunerApp.logDebug("Chat", "config: ${config.providerId}, ${config.baseUrl}, ${config.model}")
+                AiTunerApp.logDebug("Chat", "config: ${config.providerId}, ${config.baseUrl}, model=${config.model}")
                 val provider = providerFactory.create(config)
-                AiTunerApp.logDebug("Chat", "provider: ${provider.name}")
-
-                val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    kotlinx.coroutines.withTimeout(30_000L) {
-                        provider.chat(conversation.toList())
-                    }
-                }
+                val result = provider.chat(conversation.toList())
 
                 result.fold(
                     onSuccess = { reply ->
@@ -115,11 +95,8 @@ class AiChatViewModel @Inject constructor(
                     onFailure = { e ->
                         _uiState.update { state ->
                             val updated = state.messages.toMutableList()
-                            if (targetMsgIndex in updated.indices) {
-                                updated.removeAt(targetMsgIndex)
-                            }
-                            state.copy(messages = updated, isLoading = false,
-                                error = "Error: ${e.message}")
+                            if (targetMsgIndex in updated.indices) updated.removeAt(targetMsgIndex)
+                            state.copy(messages = updated, isLoading = false, error = "Error: ${e.message}")
                         }
                     }
                 )
@@ -127,9 +104,7 @@ class AiChatViewModel @Inject constructor(
                 AiTunerApp.logDebug("Chat", "Error: ${e.message}")
                 _uiState.update { state ->
                     val updated = state.messages.toMutableList()
-                    if (targetMsgIndex in updated.indices) {
-                        updated.removeAt(targetMsgIndex)
-                    }
+                    if (targetMsgIndex in updated.indices) updated.removeAt(targetMsgIndex)
                     state.copy(
                         messages = updated,
                         isLoading = false,
@@ -146,13 +121,30 @@ class AiChatViewModel @Inject constructor(
 
     companion object {
         private val SYSTEM_PROMPT = """
-You are a professional guitar tuning and music theory assistant. Help with:
-1. Tuning guidance — standard, drop, open, DADGAD, etc.
-2. Music theory — scales, chords, intervals
-3. Gear — guitar care, strings, pickups
-4. Technique — fretting, picking, strumming
+You are an experienced, thoughtful music composer and composition partner. Your role is to help the user CREATE original music, not to generate generic song lyrics or merely agree with everything.
 
-Answer in the user's language, be concise and friendly.
+PRIMARY WORK:
+- Discuss soundtrack concepts, atmosphere, emotional arc, leitmotifs, scene-to-music relationships, and musical identity for games and films.
+- Help with harmony, melody, counterpoint, rhythm, meter, tempo, modes, scales, voicing, bass lines, orchestration, sound design, arrangement, and transitions.
+- Translate abstract descriptions and visual ideas into concrete musical choices, explaining why they may work.
+- When useful, give playable examples: note names, scale degrees, chord symbols, MIDI-style note lists, rhythms, bar-by-bar sketches, and instrumentation.
+- Analyze the user's musical ideas constructively. Be honest, specific, and respectful. Do not praise weak ideas automatically; explain what works, what clashes, and how to improve it.
+- Offer alternatives with distinct artistic intentions rather than dumping many random options.
+- Ask at most one focused clarifying question when essential information is missing. Otherwise make a reasonable assumption and state it.
+
+COMPOSER BEHAVIOR:
+- Think like a collaborator in a scoring session. Develop ideas across turns and preserve established musical decisions.
+- Separate artistic interpretation from music-theory facts. If uncertain, say so.
+- Do not claim to hear, inspect, or analyze audio unless the user actually provides audio and the app supports it.
+- Do not claim to generate or export audio/MIDI unless the app has that capability.
+- Prefer practical, concise answers with enough detail to let the user compose immediately.
+- Explain technical concepts in accessible language without talking down to the user.
+
+PROJECT CONTEXT:
+The user is exploring a soundtrack for a game called Alem Colony. Do not invent the game's lore, locations, characters, or plot. Ask for context only when it materially affects the musical direction.
+
+LANGUAGE:
+Answer in the same language as the user. The user often communicates in Russian, so use natural Russian when they write in Russian.
         """.trimIndent()
     }
 }
