@@ -41,13 +41,13 @@ data class ProviderPreset(
 )
 
 val PROVIDER_PRESETS = listOf(
-    ProviderPreset(AiProviderId.OLLAMA, "Ollama (本地)", "离线运行，需安装 Ollama", "http://localhost:11434", "llama3.2", listOf("llama3.2", "llama3.1", "llama3", "qwen2.5", "mistral", "phi3")),
+    ProviderPreset(AiProviderId.OLLAMA, "Ollama (локально)", "Работает локально, требуется Ollama", "http://localhost:11434", "llama3.2", listOf("llama3.2", "llama3.1", "llama3", "qwen2.5", "mistral", "phi3")),
     ProviderPreset(AiProviderId.OPENAI, "OpenAI", "ChatGPT / GPT-4o", "https://api.openai.com", "gpt-4o-mini", listOf("gpt-4o", "gpt-4o-mini", "gpt-4-turbo", "gpt-3.5-turbo")),
     ProviderPreset(AiProviderId.CLAUDE, "Claude", "Anthropic Claude", "https://api.anthropic.com", "claude-3-haiku-20240307", listOf("claude-3-5-sonnet-20241022", "claude-3-opus-20240229", "claude-3-sonnet-20240229", "claude-3-haiku-20240307")),
     ProviderPreset(
         AiProviderId.CUSTOM,
         "Gemini (Google)",
-        "Gemini API через OpenAI-compatible endpoint",
+        "Gemini от Google, совместимый API OpenAI",
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "gemini-2.5-flash",
         listOf("gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash")
@@ -178,7 +178,7 @@ fun SettingsScreen(
                             modelExpanded = false
                         })
                     }
-                    DropdownMenuItem(text = { Text("手动输入...", color = TextMuted) }, onClick = { modelExpanded = false })
+                    DropdownMenuItem(text = { Text("Ввести модель вручную…", color = TextMuted) }, onClick = { modelExpanded = false })
                 }
             }
 
@@ -276,8 +276,8 @@ fun SettingsScreen(
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(stringResource(R.string.settings_debug_title), fontWeight = FontWeight.Bold, color = AccentGreen)
                             Row {
-                                IconButton(onClick = { copyFn(debugLog) }) { Icon(Icons.Default.ContentCopy, "复制", tint = TextMuted) }
-                                IconButton(onClick = { com.example.aituner.AiTunerApp.clearDebugLog() }) { Icon(Icons.Default.Delete, "清空", tint = TextMuted) }
+                                IconButton(onClick = { copyFn(debugLog) }) { Icon(Icons.Default.ContentCopy, "Копировать", tint = TextMuted) }
+                                IconButton(onClick = { com.example.aituner.AiTunerApp.clearDebugLog() }) { Icon(Icons.Default.Delete, "Очистить", tint = TextMuted) }
                                 IconButton(onClick = { showDebugLog = false }, modifier = Modifier.size(24.dp)) { Icon(Icons.Default.Close, stringResource(R.string.chat_close), tint = TextMuted) }
                             }
                         }
